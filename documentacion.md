@@ -29,3 +29,47 @@ Para ampliar la capacidad de almacenamiento del servidor `UbuntuServer-Tiozeio` 
 ![Comprobar espacio en disco con df y du](imgs/comprobar_espacio_disco_df_du.png)
 
 ---
+
+### Fase 2: Auditoría, Limpieza e Instalación de Software
+
+**1. Auditoría inicial del sistema:** Antes de instalar nuevas herramientas, se creó el directorio `~/auditoria` y se generó el archivo `auditoria_inicial.txt` (`~/auditoria/auditoria_inicial.txt`) volcando el inventario completo del estado base del servidor (paquetes instalados con `dpkg -l`, unidades de servicio con `systemctl list-unit-files`, servicios activos con `systemctl list-units --state=running` y paquetes `snap list`), verificando su contenido posteriormente con `nano`.
+
+![Generar auditoría inicial del sistema](imgs/generar_auditoria_inicial_sistema.jpg)
+
+![Revisar auditoría inicial con nano](imgs/revisar_auditoria_inicial_nano.jpg)
+
+**2. Saneamiento (Higiene Digital):** Tras revisar el inventario recogido en `auditoria_inicial.txt` y contrastar los paquetes y servicios activos mediante `dpkg -l | grep -E 'telnet|ftp'` y `systemctl --type=service --state=running`, se identificaron servicios innecesarios para un servidor web en producción que consumen memoria y amplían la superficie de ataque: **`cups` / `cups-browsed`** (gestión de impresión) y **`avahi-daemon`** (descubrimiento de red mDNS/DNS-SD).
+
+Se procedió a su eliminación completa junto con sus archivos de configuración ejecutando `sudo apt purge cups avahi-daemon -y`, y se limpiaron las dependencias huérfanas y la caché de paquetes mediante `sudo apt autoremove --purge -y` y `sudo apt clean`, eliminando 15 paquetes residuales y liberando **198 MB** de espacio en disco.
+
+![Comprobar paquetes telnet/ftp y servicios activos](imgs/comprobar_telnet_ftp_y_servicios.jpg)
+
+![Desinstalar servicios cups y avahi-daemon](imgs/desinstalar_servicios_cups_avahi.png)
+
+![Limpieza de paquetes residuales y caché](imgs/limpieza_paquetes_autoremove_clean.jpg)
+
+**3. Instalación del Stack DAW:** Para dotar al servidor del entorno necesario para desplegar aplicaciones web modernas, se combinaron canales oficiales de instalación tradicional y empaquetamiento aislado:
+
+- **Instalación con gestor nativo (`apt`):** Se utilizó `sudo apt install curl git apache2 -y` para desplegar las herramientas fundamentales de red, control de versiones y el servidor HTTP Apache, asegurando su instalación y configuración inicial en el sistema.
+- **Instalación con gestor aislado (`snap`):** Se instaló el entorno de ejecución **Node.js** en su versión LTS actual mediante `sudo snap install node --classic`, aislando el entorno de desarrollo de la base del sistema operativo.
+- **Verificación global del entorno:** Se ejecutaron de forma secuencial las peticiones de versión para confirmar que todo el stack está correctamente operativo y disponible en el PATH global:
+  - `curl --version` $\rightarrow$ curl 8.18.0
+  - `git --version` $\rightarrow$ git 2.53.0
+  - `apache2 -v` $\rightarrow$ Apache/2.4.66 (Ubuntu)
+  - `node --version` $\rightarrow$ v24.23.0
+  - `npm --version` $\rightarrow$ 11.21.3
+
+![Instalación del servidor web y herramientas básicas con apt](imgs/instalacion_herramientas_apt_apache2.jpg)
+
+![Instalación de Node.js mediante snap y verificación del stack](imgs/instalacion_node_snap_y_verificacion_versiones.png)
+
+**4. Verificación de Logs y Rutas Críticas:** Una vez instalado el entorno web y de desarrollo, se auditaron las rutas de registro y operación fundamentales del sistema:
+
+- **Historial de instalación:** Se inspeccionó el log de gestión de paquetes con `sudo tail -n 15 /var/log/apt/history.log`, comprobando el registro detallado de la purga de paquetes innecesarios, la actualización del sistema (`apt upgrade`) y la posterior instalación de `curl`, `git` y `apache2`.
+- **Rutas de logs de la aplicación web:** Se localizó y listó el directorio de registros de Apache con `sudo ls -l /var/log/apache2/`, identificando `access.log` (registro de accesos HTTP), `error.log` (registro de errores de operación) y `other_vhosts_access.log`.
+- **Ruta del entorno aislado:** Se comprobó con `which node` que el ejecutable de Node.js se encuentra correctamente ubicado en la ruta del entorno aislado Snap: `/snap/bin/node`.
+- **Estado del servicio web:** Se verificó mediante `systemctl status apache2` que el servidor web Apache se encuentra cargado, habilitado (`enabled`) para arrancar de forma persistente con el sistema, y en estado **activo (running)**.
+
+![Verificación de logs de instalación, rutas críticas y ubicación de binarios](imgs/verificacion_logs_instalacion_rutas_criticas.png)
+
+![Verificación del estado activo de Apache2 mediante systemctl](imgs/estado_servicio_apache2_systemctl.png)
