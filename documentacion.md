@@ -1,75 +1,111 @@
 # Proyecto SysOps: Infraestructura y Resiliencia
 
-## Misión: Preparar un entorno de servidor web en producción optimizado y auditado
+## Preparar un entorno de servidor web en producción optimizado y auditado
 
 ### Fase 1: Preparación del Almacenamiento y Optimización
 
-Para ampliar la capacidad de almacenamiento del servidor `UbuntuServer-Tiozeio` en **Oracle VirtualBox** y aislar los datos de las aplicaciones web respecto al disco principal del sistema operativo (`/dev/sda2` de 50 GB), se añadieron **dos discos duros virtuales adicionales de 5 GB cada uno** (`/dev/sdb` y `/dev/sdc`).
+Para ampliar la capacidad del servidor `UbuntuServer-Tiozeio` en **Oracle VirtualBox** y separar los archivos de las aplicaciones web del disco principal del sistema (`/dev/sda2` de 50 GB), se añadieron **dos discos duros virtuales de 5 GB cada uno** (`/dev/sdb` y `/dev/sdc`).
 
-- **Tabla de particiones (GPT):** Se inicializaron ambos discos empleando el estándar **GPT (GUID Partition Table)** mediante la utilidad **GParted**, superando las limitaciones de MBR y garantizando mayor compatibilidad y resiliencia frente a corrupción de particiones.
-- **Sistema de archivos (`ext4`):** Se formatearon las particiones bajo **ext4**, el estándar en servidores Linux de producción por su estabilidad, bajo consumo de recursos y soporte de *journaling* (que protege la integridad de los datos ante cortes eléctricos o fallos inesperados).
-- **Identificación mediante UUID:** Se ejecutó el comando `sudo blkid` para obtener los identificadores únicos universales (**UUID**) de cada partición y evitar fallos de montaje si cambia el orden de detección de los dispositivos en el arranque.
+![Creación de discos virtuales en VirtualBox](imgs/creacionDiscos.webp)
 
-**Inicialización y obtención de UUID:** Se prepararon las particiones en GParted y se consultaron sus identificadores y sistemas de archivos desde la terminal con `sudo blkid`.
+- **Tabla de particiones (GPT):** Se inicializaron ambos discos con el estándar **GPT** desde **GParted**, evitando las limitaciones de MBR y asegurando mayor compatibilidad y protección frente a fallos en la tabla de particiones.
+- **Sistema de archivos (`ext4`):** Se formatearon las particiones en **ext4**, una opción muy estable y ligera para servidores Linux que incluye *journaling* para evitar pérdida de datos si hay cortes de luz o reinicios bruscos.
+- **Identificación mediante UUID:** Se usó `sudo blkid` para sacar los identificadores únicos (**UUID**) de cada partición y así evitar problemas si cambia el orden en que el sistema detecta los discos al arrancar.
 
-![Obtener UUID de discos con blkid](imgs/obtener_uuid_discos_blkid.jpg)
+**1. Inicialización y particionado:** Se crearon las tablas de particiones GPT y se formatearon ambos discos en `ext4` desde GParted.
 
-**Creación de puntos de montaje y configuración permanente (`/etc/fstab`):** Para asegurar que ambos discos se monten automáticamente al iniciar el servidor en las rutas de despliegue web, se crearon los directorios `/var/www/html/disco1` y `/var/www/html/disco2` mediante `sudo mkdir -p`, verificando la estructura de bloques con `lsblk -f`. Posteriormente, se editó el fichero `/etc/fstab` con `sudo nano /etc/fstab` añadiendo las entradas correspondientes en formato `ext4` con opciones `defaults`.
+![Creación de particiones en GParted](imgs/1/1.1/creacionParticiones.png)
 
-![Crear puntos de montaje y verificar con lsblk](imgs/crear_puntos_montaje_y_lsblk.jpg)
+![Confirmación de particiones creadas](imgs/1/1.1/creacionParticiones2.png)
 
-![Configuración de montaje automático en fstab](imgs/configuracion_montaje_automatico_fstab.jpg)
+**2. Puntos de montaje y configuración permanente (`/etc/fstab`):** Para que ambos discos se monten solos cada vez que arranque el servidor, se crearon las carpetas `/var/www/html/disco1` y `/var/www/html/disco2` con `sudo mkdir -p`. Luego se revisó la estructura con `lsblk -f`, se obtuvieron los UUID con `sudo blkid` y se añadieron las dos líneas correspondientes en `/etc/fstab` usando `sudo nano /etc/fstab` con formato `ext4` y opciones `defaults`.
 
-**Mantenimiento SSD (`fstrim`):** Dado que el almacenamiento virtualizado reside sobre unidades de estado sólido (SSD), se habilitó e inició el temporizador semanal de `systemd` mediante `sudo systemctl enable --now fstrim.timer` y se comprobó su estado activo con `systemctl status fstrim.timer`, permitiendo descartar bloques no utilizados y mantener el rendimiento de escritura a largo plazo.
+![Crear puntos de montaje y verificar con lsblk](imgs/1/1.2/crear_puntos_montaje_y_lsblk.png)
 
-![Activar servicio fstrim.timer](imgs/activar_servicio_fstrim.png)
+![Obtener UUID de discos con blkid](imgs/1/1.2/obtener_uuid_discos_blkid.png)
 
-**Diagnóstico de almacenamiento y simulación de alerta:** Se ejecutaron `df -h` y `sudo du -sh /var/log` para auditar el estado inicial del espacio en disco. La partición raíz (`/dev/sda2`) presenta un uso del **19%** (8,9 GB ocupados de 50 GB, con 39 GB libres), mientras que `/var/log` ocupa **57 MB**. Si `/var/log` llegara a llenarse al 100%, saturaría la partición raíz (`/`) al compartir el mismo volumen, provocando que los demonios de registro (`rsyslog`, `systemd-journald`) dejen de escribir eventos, que los servicios web o bases de datos fallen al no poder generar archivos temporales o PID, y que el sistema impida nuevos inicios de sesión.
+![Configuración de montaje automático en fstab](imgs/1/1.2/edicion_etc_fstab.png)
 
-![Comprobar espacio en disco con df y du](imgs/comprobar_espacio_disco_df_du.png)
+**3. Mantenimiento SSD (`fstrim`):** Como los discos virtuales corren sobre almacenamiento SSD, se activó el temporizador semanal de `systemd` con `sudo systemctl enable --now fstrim.timer` y se comprobó con `systemctl status fstrim.timer`. De este modo el sistema libera los bloques que ya no se usan y mantiene una buena velocidad de escritura con el tiempo.
+
+![Activar servicio fstrim.timer](imgs/1/1.3/activar_servicio_fstrim.png)
+
+**4. Diagnóstico de almacenamiento y simulación de alerta:** Se ejecutaron `df -h` y `sudo du -sh /var/log` para revisar el espacio disponible. La partición raíz (`/dev/sda2`) está al **19%** de uso (8,9 GB ocupados de 50 GB, con 39 GB libres) y la carpeta `/var/log` ocupa **57 MB**. Si `/var/log` llegara a llenarse al 100%, dejaría sin espacio a toda la partición raíz (`/`) al compartir el mismo volumen. Eso haría que el sistema deje de guardar registros, que servicios como Apache o las bases de datos fallen al no poder crear archivos temporales y que incluso se bloquee el inicio de sesión.
+
+![Comprobar espacio en disco con df y du](imgs/1/1.4/comprobar_espacio_disco_df_du.png)
 
 ---
 
 ### Fase 2: Auditoría, Limpieza e Instalación de Software
 
-**1. Auditoría inicial del sistema:** Antes de instalar nuevas herramientas, se creó el directorio `~/auditoria` y se generó el archivo `auditoria_inicial.txt` (`~/auditoria/auditoria_inicial.txt`) volcando el inventario completo del estado base del servidor (paquetes instalados con `dpkg -l`, unidades de servicio con `systemctl list-unit-files`, servicios activos con `systemctl list-units --state=running` y paquetes `snap list`), verificando su contenido posteriormente con `nano`.
+**1. Auditoría inicial del sistema:** Antes de tocar nada ni instalar programas nuevos, se creó la carpeta `~/auditoria` y se guardó en `auditoria_inicial.txt` (`~/auditoria/auditoria_inicial.txt`) una foto completa del estado inicial del servidor: paquetes instalados (`dpkg -l`), servicios configurados (`systemctl list-unit-files`), servicios en marcha (`systemctl list-units --state=running`) y paquetes Snap (`snap list`). Después se abrió con `nano` para revisar que todo se hubiera guardado bien.
 
-![Generar auditoría inicial del sistema](imgs/generar_auditoria_inicial_sistema.jpg)
+![Generar auditoría inicial del sistema](imgs/2/2.1/generar_auditoria_inicial_sistema.png)
 
-![Revisar auditoría inicial con nano](imgs/revisar_auditoria_inicial_nano.jpg)
+![Revisar auditoría inicial con nano](imgs/2/2.1/revisar_auditoria_inicial_nano.png)
 
-**2. Saneamiento (Higiene Digital):** Tras revisar el inventario recogido en `auditoria_inicial.txt` y contrastar los paquetes y servicios activos mediante `dpkg -l | grep -E 'telnet|ftp'` y `systemctl --type=service --state=running`, se identificaron servicios innecesarios para un servidor web en producción que consumen memoria y amplían la superficie de ataque: **`cups` / `cups-browsed`** (gestión de impresión) y **`avahi-daemon`** (descubrimiento de red mDNS/DNS-SD).
+**2. Saneamiento (Higiene Digital):** Revisando el inventario de `auditoria_inicial.txt` y comprobando los servicios activos con `dpkg -l | grep -E 'telnet|ftp'` y `systemctl --type=service --state=running`, se detectaron dos servicios que no tienen sentido en un servidor web y solo gastan recursos o abren posibles brechas: **`cups` / `cups-browsed`** (gestión de impresoras) y **`avahi-daemon`** (descubrimiento de dispositivos en red local).
 
-Se procedió a su eliminación completa junto con sus archivos de configuración ejecutando `sudo apt purge cups avahi-daemon -y`, y se limpiaron las dependencias huérfanas y la caché de paquetes mediante `sudo apt autoremove --purge -y` y `sudo apt clean`, eliminando 15 paquetes residuales y liberando **198 MB** de espacio en disco.
+Se desinstalaron por completo junto con sus archivos de configuración usando `sudo apt purge cups avahi-daemon -y`. Después se limpiaron las dependencias sobrantes y la caché de paquetes con `sudo apt autoremove --purge -y` y `sudo apt clean`, eliminando 15 paquetes residuales y recuperando **198 MB** de espacio.
 
-![Comprobar paquetes telnet/ftp y servicios activos](imgs/comprobar_telnet_ftp_y_servicios.jpg)
+![Comprobar paquetes telnet/ftp y servicios activos](imgs/2/2.2/comprobar_telnet_ftp_y_servicios.png)
 
-![Desinstalar servicios cups y avahi-daemon](imgs/desinstalar_servicios_cups_avahi.png)
+![Desinstalar servicios cups y avahi-daemon](imgs/2/2.2/desinstalar_servicios_cups_avahi.png)
 
-![Limpieza de paquetes residuales y caché](imgs/limpieza_paquetes_autoremove_clean.jpg)
+![Limpieza de paquetes residuales y caché](imgs/2/2.2/limpieza_paquetes_autoremove_clean.png)
 
-**3. Instalación del Stack DAW:** Para dotar al servidor del entorno necesario para desplegar aplicaciones web modernas, se combinaron canales oficiales de instalación tradicional y empaquetamiento aislado:
+**3. Instalación del Stack DAW:** Para dejar listo el entorno de desarrollo y despliegue web se combinaron el gestor de paquetes tradicional del sistema con paquetes aislados:
 
-- **Instalación con gestor nativo (`apt`):** Se utilizó `sudo apt install curl git apache2 -y` para desplegar las herramientas fundamentales de red, control de versiones y el servidor HTTP Apache, asegurando su instalación y configuración inicial en el sistema.
-- **Instalación con gestor aislado (`snap`):** Se instaló el entorno de ejecución **Node.js** en su versión LTS actual mediante `sudo snap install node --classic`, aislando el entorno de desarrollo de la base del sistema operativo.
-- **Verificación global del entorno:** Se ejecutaron de forma secuencial las peticiones de versión para confirmar que todo el stack está correctamente operativo y disponible en el PATH global:
+- **Con el gestor nativo (`apt`):** Se ejecutó `sudo apt install curl git apache2 -y` para instalar `curl`, `git` y el servidor web **Apache**.
+- **Con el gestor aislado (`snap`):** Se instaló **Node.js** en su versión LTS mediante `sudo snap install node --classic`, manteniendo el entorno de ejecución separado de las librerías base del sistema.
+- **Comprobación de versiones:** Se revisó cada herramienta en la terminal para confirmar que todo había quedado bien instalado y accesible:
   - `curl --version` $\rightarrow$ curl 8.18.0
   - `git --version` $\rightarrow$ git 2.53.0
   - `apache2 -v` $\rightarrow$ Apache/2.4.66 (Ubuntu)
   - `node --version` $\rightarrow$ v24.23.0
   - `npm --version` $\rightarrow$ 11.21.3
 
-![Instalación del servidor web y herramientas básicas con apt](imgs/instalacion_herramientas_apt_apache2.jpg)
+![Instalación del servidor web y herramientas básicas con apt](imgs/2/2.3/instalacion_herramientas_apt_apache2.png)
 
-![Instalación de Node.js mediante snap y verificación del stack](imgs/instalacion_node_snap_y_verificacion_versiones.png)
+![Instalación de Node.js mediante snap y verificación del stack](imgs/2/2.3/instalacion_node_snap_y_verificacion_versiones.png)
 
-**4. Verificación de Logs y Rutas Críticas:** Una vez instalado el entorno web y de desarrollo, se auditaron las rutas de registro y operación fundamentales del sistema:
+**4. Verificación de Logs y Rutas Críticas:** Con el entorno ya montado, se comprobaron las rutas principales donde el sistema y los servicios guardan sus registros y archivos:
 
-- **Historial de instalación:** Se inspeccionó el log de gestión de paquetes con `sudo tail -n 15 /var/log/apt/history.log`, comprobando el registro detallado de la purga de paquetes innecesarios, la actualización del sistema (`apt upgrade`) y la posterior instalación de `curl`, `git` y `apache2`.
-- **Rutas de logs de la aplicación web:** Se localizó y listó el directorio de registros de Apache con `sudo ls -l /var/log/apache2/`, identificando `access.log` (registro de accesos HTTP), `error.log` (registro de errores de operación) y `other_vhosts_access.log`.
-- **Ruta del entorno aislado:** Se comprobó con `which node` que el ejecutable de Node.js se encuentra correctamente ubicado en la ruta del entorno aislado Snap: `/snap/bin/node`.
-- **Estado del servicio web:** Se verificó mediante `systemctl status apache2` que el servidor web Apache se encuentra cargado, habilitado (`enabled`) para arrancar de forma persistente con el sistema, y en estado **activo (running)**.
+- **Historial de paquetes:** Con `sudo tail -n 15 /var/log/apt/history.log` se verificó que quedaran registradas tanto la eliminación de paquetes innecesarios como la actualización e instalación de `curl`, `git` y `apache2`.
+- **Logs del servidor web:** Se revisó la carpeta `/var/log/apache2/` con `sudo ls -l /var/log/apache2/`, localizando los ficheros `access.log` (peticiones web) y `error.log` (errores del servidor).
+- **Ruta de Node.js:** Con `which node` se confirmó que el binario apunta correctamente a `/snap/bin/node`.
+- **Estado de Apache:** Con `systemctl status apache2` se comprobó que el servicio está habilitado (`enabled`) para arrancar solo al iniciar el sistema y funcionando sin errores (`active (running)`).
 
-![Verificación de logs de instalación, rutas críticas y ubicación de binarios](imgs/verificacion_logs_instalacion_rutas_criticas.png)
+![Verificación de logs de instalación, rutas críticas y ubicación de binarios](imgs/2/2.4/verificacion_logs_instalacion_rutas_criticas.png)
 
-![Verificación del estado activo de Apache2 mediante systemctl](imgs/estado_servicio_apache2_systemctl.png)
+![Verificación del estado activo de Apache2 mediante systemctl](imgs/2/2.4/estado_servicio_apache2_systemctl.png)
+
+---
+
+### Fase 3: Automatización y Estrategia de Backup Inmutable (RA3)
+
+**1. Script de Backup (`~/scripts/backup.sh`):** Tras comprobar los UUID definitivos de las particiones (`/dev/sdb1` y `/dev/sdc1`), se creó la carpeta `~/scripts` y dentro el archivo `backup.sh`. Este script comprueba primero con `mountpoint -q "$DESTINO"` que el segundo disco esté realmente montado (para no llenar por error el disco principal si falla el montaje) y comprime el directorio `/var/www/html` con `tar -czf`, guardando el resultado en `/var/www/html/disco2` con la fecha del día en el nombre (`backup_2026-12-11.tar.gz`).
+
+Luego se le dieron permisos de ejecución con `chmod +x ~/scripts/backup.sh`, se lanzó una prueba manual con `sudo ~/scripts/backup.sh` y se comprobó con `ls -lh /var/www/html/disco2/` que el archivo comprimido se había generado bien.
+
+![Verificación de particiones y UUID finales](imgs/3/3.1/verificacion_particiones_y_uuid_finales.png)
+
+![Creación del directorio scripts y apertura en nano](imgs/3/3.1/crear_directorio_y_archivo_script.png)
+
+![Código del script backup.sh en nano](imgs/3/3.1/contenido_script_backup_nano.png)
+
+![Ejecución de prueba y verificación del archivo comprimido](imgs/3/3.1/ejecucion_y_verificacion_script_backup.png)
+
+**2. Automatización mediante `cron`:** Para que la copia de seguridad se haga sola cada noche a las **02:00 AM**, se activó el servicio `cron` con `sudo systemctl enable --now cron` y se verificó su estado con `systemctl status cron`. Después se abrió el planificador de tareas de administrador con `sudo crontab -e` y se añadió la línea `0 2 * * * /home/vboxuser/scripts/backup.sh`.
+
+![Activación y estado del servicio cron](imgs/3/3.2/activar_servicio_cron_systemctl.png)
+
+![Programación de la tarea en sudo crontab -e](imgs/3/3.2/programacion_tarea_crontab.png)
+
+**3. Estrategia de Resiliencia (Regla 3-2-1-1-0) frente a Ransomware:** Tener las copias únicamente en un segundo disco conectado de forma permanente al mismo servidor no basta si entra un *ransomware* con permisos de administrador o si se estropea físicamente la máquina. Para proteger los datos siguiendo la regla **3-2-1-1-0**, esta infraestructura se ampliaría así:
+
+- **3 copias de los datos:** Los archivos originales en producción (`/var/www/html`), la copia diaria local en el segundo disco (`/var/www/html/disco2`) para restauraciones rápidas y una tercera copia externa en la nube.
+- **2 soportes diferentes:** Discos virtuales locales en bloque y almacenamiento de objetos en la nube (o un NAS separado).
+- **1 copia fuera de la oficina (*Off-site*):** Subida automática y cifrada de los `.tar.gz` a un servicio remoto (como AWS S3 o Backblaze B2) mediante `rclone`, protegiendo los datos ante incendios, robos o averías graves en el servidor local.
+- **1 copia inmutable o aislada (*Air-gapped*):** Activar el bloqueo de objetos (**Object Lock / WORM**) en el almacenamiento remoto durante un tiempo fijo (por ejemplo, 30 días), de forma que nadie —ni siquiera un atacante que robe las credenciales del servidor— pueda borrar o cifrar los backups ya subidos.
+- **0 errores verificados:** Comprobar la integridad de los archivos comprimidos tras cada copia con `sha256sum` y hacer pruebas periódicas de restauración en un entorno de pruebas para asegurarse de que las copias funcionan de verdad cuando hagan falta.
