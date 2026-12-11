@@ -1,6 +1,6 @@
 # Proyecto SysOps: Infraestructura y Resiliencia
 
-## Preparar un entorno de servidor web en producción optimizado y auditado
+## Misión: Preparar un entorno de servidor web en producción optimizado y auditado
 
 ### Fase 1: Preparación del Almacenamiento y Optimización
 
@@ -109,3 +109,31 @@ Luego se le dieron permisos de ejecución con `chmod +x ~/scripts/backup.sh`, se
 - **1 copia fuera de la oficina (*Off-site*):** Subida automática y cifrada de los `.tar.gz` a un servicio remoto (como AWS S3 o Backblaze B2) mediante `rclone`, protegiendo los datos ante incendios, robos o averías graves en el servidor local.
 - **1 copia inmutable o aislada (*Air-gapped*):** Activar el bloqueo de objetos (**Object Lock / WORM**) en el almacenamiento remoto durante un tiempo fijo (por ejemplo, 30 días), de forma que nadie —ni siquiera un atacante que robe las credenciales del servidor— pueda borrar o cifrar los backups ya subidos.
 - **0 errores verificados:** Comprobar la integridad de los archivos comprimidos tras cada copia con `sha256sum` y hacer pruebas periódicas de restauración en un entorno de pruebas para asegurarse de que las copias funcionan de verdad cuando hagan falta.
+
+---
+
+### Fase 4: Hibridación Cloud: El Salto a DevOps (Nube vs. Local)
+
+**1. Estudio Técnico (Nube vs. Local):** El análisis comparativo detallado sobre las ventajas, desafíos y criterios de elección entre el almacenamiento local y los servicios cloud se encuentra recogido de forma independiente en el documento adjunto **`estudioTecnico.md`**.
+
+**2. Configuración Práctica con S3 Local (MinIO) y `rclone`:** Para simular el envío automatizado de copias de seguridad hacia almacenamiento de objetos compatible con S3 (Opción B), se desplegó un servidor local **MinIO** sobre Docker y se conectó mediante `rclone`:
+
+- **Despliegue del servidor S3 local:** Se levantó el contenedor `minio-s3` (`pgsty/silo:latest`) exponiendo el puerto `9000` para la API S3 y el `9001` para la consola web, verificando su correcto arranque a través de `sudo docker logs minio-s3`.
+
+![Despliegue del contenedor MinIO en Docker](imgs/4/4.2/despliegue_contenedor_minio_docker.png)
+
+![Verificación de logs y puertos de MinIO](imgs/4/4.2/verificacion_logs_contenedor_minio.png)
+
+- **Configuración de `rclone` y creación del *bucket*:** Se configuró un nuevo destino remoto llamado `remote` de tipo `s3` (proveedor MinIO) apuntando al endpoint `http://localhost:9000` y se creó el contenedor de destino mediante `rclone mkdir remote:bucket-daw`.
+
+![Configuración del remoto S3 en rclone](imgs/4/4.2/configuracion_remote_rclone_minio.png)
+
+![Creación del bucket remoto con rclone](imgs/4/4.2/creacion_bucket_rclone_mkdir.png)
+
+- **Integración en `~/scripts/backup.sh` y verificación:** Se actualizó el script de respaldo excluyendo las carpetas de montaje internas (`--exclude='html/disco1' --exclude='html/disco2'`) y añadiendo al final la instrucción `rclone --config=/home/vboxuser/.config/rclone/rclone.conf copy "$DESTINO/$ARCHIVO" remote:bucket-daw` para que `cron` pueda localizar las credenciales al ejecutarse como `root`. Finalmente, se ejecutó `sudo ~/scripts/backup.sh` y se verificó con `rclone ls remote:bucket-daw` que el archivo comprimido `backup_2026-12-11.tar.gz` quedó almacenado correctamente en el *bucket* remoto.
+
+![Actualización del script backup.sh con rclone](imgs/4/4.2/script_backup_actualizado_rclone.png)
+
+![Ejecución de prueba con subida a bucket S3](imgs/4/4.2/ejecucion_backup_subida_rclone.png)
+
+![Comprobación del backup subido en remote:bucket-daw](imgs/4/4.2/verificacion_archivo_bucket_rclone.png)
